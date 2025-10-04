@@ -1,0 +1,9 @@
+{
+  "version": "demo-v1",
+  "speech_acoustic_uri": "demo/head_acoustic.json",
+  "speech_text_uri": "demo/head_text.json",
+  "cognitive_uri": "demo/head_cognitive.json",
+  "fusion_uri": "demo/fusion.json",
+  "calibration_uri": "demo/calibration.json",
+  "feature_schema_sha": "demo-schema-sha"
+}

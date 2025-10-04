@@ -1,0 +1,94 @@
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_DB: dementia
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  createbucket:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "mc alias set local http://minio:9000 minioadmin minioadmin &&
+       mc mb -p local/dementia-assets || true &&
+       mc policy set public local/dementia-assets || true"
+
+  api:
+    build:
+      context: .
+      dockerfile: ./infra/backend.Dockerfile
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      minio:
+        condition: service_started
+      createbucket:
+        condition: service_completed_successfully
+    volumes:
+      - .:/workspace:rw
+    working_dir: /workspace/app/backend
+  command: ["sh", "-c", "alembic upgrade head && uvicorn app.backend.main:app --host 0.0.0.0 --port 8000"]
+    ports:
+      - "8000:8000"
+
+  worker:
+    build:
+      context: .
+      dockerfile: ./infra/backend.Dockerfile
+    env_file: .env
+    depends_on:
+      - api
+    volumes:
+      - .:/workspace:rw
+    working_dir: /workspace/app/backend
+  command: ["sh", "-c", "rq worker -u ${REDIS_URL} dementia_queue"]
+
+  web:
+    build:
+      context: .
+      dockerfile: ./infra/frontend.Dockerfile
+    env_file: .env
+    depends_on:
+      - api
+    volumes:
+      - .:/workspace:rw
+    working_dir: /workspace/app/frontend
+    command: ["sh", "-c", "npm install && npm run dev"]
+    ports:
+      - "3000:3000"
+
+volumes:
+  db_data:
+  minio_data:
